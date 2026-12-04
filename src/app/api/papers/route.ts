@@ -1,3 +1,4 @@
+import { getUserDoc, unauthorized } from "../../../lib/auth";
 import { getDatabase } from "../../../lib/mongodb";
 
 import {
@@ -17,6 +18,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const user = await getUserDoc();
+  if (!user) return unauthorized();
+
   let body;
 
   try {

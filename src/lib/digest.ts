@@ -1,4 +1,6 @@
 import nodemailer from "nodemailer";
+import { ObjectId } from "mongodb";
+import { getDatabase } from "./mongodb";
 import { fetchResearch } from "./research";
 import { users, type UserDoc } from "./auth";
 
@@ -7,6 +9,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 type DigestPaper = {
   _id: string;
+  sourceId?: string;
   title: string;
   url?: string;
   authors?: string[];
@@ -38,8 +41,18 @@ export function isDue(user: UserDoc, now = new Date()) {
 /** The newest papers from each followed topic and board that this user hasn't been emailed yet. */
 export async function buildSections(user: UserDoc): Promise<Section[]> {
   const days = user.digest.frequency === "daily" ? "7" : "30";
+  // The same OpenAlex paper gets a different _id under each topic, so dedupe by sourceId too.
   const alreadySent = new Set(user.sentPaperIds);
+  const sentIds = user.sentPaperIds.filter(ObjectId.isValid).map((id) => new ObjectId(id));
+  const sentPapers = await (await getDatabase())
+    .collection("papers")
+    .find({ _id: { $in: sentIds } }, { projection: { sourceId: 1 } })
+    .toArray();
+  sentPapers.forEach((paper) => {
+    if (typeof paper.sourceId === "string") alreadySent.add(paper.sourceId);
+  });
   const seenThisEmail = new Set<string>();
+  const keyOf = (paper: DigestPaper) => paper.sourceId || paper._id;
 
   const sources = [
     ...user.digest.topics.map((topic) => ({ heading: topic, topic, q: "" })),
@@ -52,9 +65,9 @@ export async function buildSections(user: UserDoc): Promise<Section[]> {
   for (const source of sources) {
     const { papers } = await fetchResearch(new URLSearchParams({ topic: source.topic, days, q: source.q }));
     const fresh = (papers as unknown as DigestPaper[])
-      .filter((paper) => !alreadySent.has(paper._id) && !seenThisEmail.has(paper._id))
+      .filter((paper) => !alreadySent.has(paper._id) && !alreadySent.has(keyOf(paper)) && !seenThisEmail.has(keyOf(paper)))
       .slice(0, PER_SECTION);
-    fresh.forEach((paper) => seenThisEmail.add(paper._id));
+    fresh.forEach((paper) => seenThisEmail.add(keyOf(paper)));
     if (fresh.length) sections.push({ heading: source.heading, papers: fresh });
   }
   return sections;
