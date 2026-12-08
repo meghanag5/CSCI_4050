@@ -10,6 +10,9 @@ Needs Node 20 or newer.
 npm install
 npm run dev
 ```
+or if that doesnt work
+
+`npm run dev -- --webpack`
 
 Then open http://localhost:3000.
 
